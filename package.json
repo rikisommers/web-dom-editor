@@ -1,0 +1,25 @@
+{
+  "name": "web-dom-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Figma-like visual DOM editor for web development",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=packages/editor",
+    "dev:server": "npm run dev --workspace=packages/server",
+    "dev:all": "npm run dev:server & npm run dev",
+    "build": "npm run build --workspace=packages/editor && npm run build --workspace=packages/server",
+    "start": "npm run start --workspace=packages/server"
+  },
+  "keywords": [
+    "dom",
+    "editor",
+    "visual",
+    "html",
+    "figma"
+  ],
+  "author": "",
+  "license": "MIT"
+}

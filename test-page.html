@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test Page - Web DOM Editor</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      line-height: 1.6;
+      margin: 0;
+      padding: 20px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .hero {
+      background: white;
+      border-radius: 16px;
+      padding: 40px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+    }
+    .hero h1 {
+      margin: 0 0 16px 0;
+      color: #1a1a2e;
+      font-size: 2.5rem;
+    }
+    .hero p {
+      color: #666;
+      font-size: 1.1rem;
+      margin: 0 0 24px 0;
+    }
+    .btn {
+      display: inline-block;
+      padding: 12px 24px;
+      background: #667eea;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+      text-decoration: none;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+    .card h3 {
+      margin: 0 0 12px 0;
+      color: #1a1a2e;
+    }
+    .card p {
+      margin: 0;
+      color: #666;
+    }
+    .card-icon {
+      font-size: 2rem;
+      margin-bottom: 12px;
+    }
+    footer {
+      background: rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      color: white;
+    }
+    footer a {
+      color: white;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="hero">
+      <h1>Welcome to the Test Page</h1>
+      <p>This is a sample page for testing the Web DOM Editor. Try selecting elements, editing their properties, and see the changes saved to disk!</p>
+      <button class="btn">Get Started</button>
+      <a href="#" class="btn" style="margin-left: 12px; background: transparent; border: 2px solid #667eea; color: #667eea;">Learn More</a>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-icon">🎨</div>
+        <h3>Visual Editing</h3>
+        <p>Click any element to select it and edit its properties in the inspector panel.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">📁</div>
+        <h3>File Sync</h3>
+        <p>Changes are automatically saved to your HTML file on disk.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🔄</div>
+        <h3>Undo/Redo</h3>
+        <p>Made a mistake? Use Ctrl+Z to undo and Ctrl+Y to redo.</p>
+      </div>
+    </div>
+
+    <footer>
+      <p>Built with <strong>Web DOM Editor</strong> &mdash; <a href="#">View on GitHub</a></p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Debug - Web DOM Editor</title>
+  <style>
+    #debug-log {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 200px;
+      background: #1a1a1a;
+      color: #0f0;
+      font-family: monospace;
+      font-size: 12px;
+      padding: 10px;
+      overflow-y: auto;
+      z-index: 9999999;
+      border-top: 2px solid #0f0;
+    }
+    #debug-log .error { color: #f00; }
+    #debug-log .warn { color: #ff0; }
+    body { padding-bottom: 220px; }
+  </style>
+</head>
+<body>
+  <h1>Debug Page</h1>
+  <p>Check the debug log below for errors.</p>
+
+  <div id="debug-log">
+    <div>== Debug Log ==</div>
+  </div>
+
+  <script>
+    const log = document.getElementById('debug-log');
+    function addLog(msg, type = 'log') {
+      const div = document.createElement('div');
+      div.className = type;
+      div.textContent = `[${type}] ${msg}`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    window.onerror = (msg, src, line, col, err) => {
+      addLog(`${msg} at ${src}:${line}:${col}`, 'error');
+      return false;
+    };
+
+    window.addEventListener('unhandledrejection', (e) => {
+      addLog(`Unhandled rejection: ${e.reason}`, 'error');
+    });
+
+    const origLog = console.log;
+    const origError = console.error;
+    const origWarn = console.warn;
+
+    console.log = (...args) => { addLog(args.join(' '), 'log'); origLog.apply(console, args); };
+    console.error = (...args) => { addLog(args.join(' '), 'error'); origError.apply(console, args); };
+    console.warn = (...args) => { addLog(args.join(' '), 'warn'); origWarn.apply(console, args); };
+
+    addLog('Loading editor module...');
+  </script>
+
+  <script type="module">
+    import { Editor } from '/src/editor.ts';
+
+    console.log('Editor module loaded');
+
+    try {
+      const editor = new Editor({ serverUrl: 'ws://localhost:6666' });
+      console.log('Editor instance created');
+
+      await editor.mount();
+      console.log('Editor mounted');
+
+      window.webDomEditor = editor;
+    } catch (err) {
+      console.error('Failed to init editor: ' + err.message);
+      console.error(err.stack);
+    }
+  </script>
+</body>
+</html>
