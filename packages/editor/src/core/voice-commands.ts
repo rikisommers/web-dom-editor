@@ -209,6 +209,8 @@ export class VoiceCommandHandler {
         return this.handleMoveCommand(command);
       case 'delete':
         return this.handleDeleteCommand(command);
+      case 'style':
+        return this.handleStyleCommand(command);
       default:
         console.warn('[VoiceCommands] Unknown command:', command);
         return null;
@@ -325,6 +327,23 @@ export class VoiceCommandHandler {
     return null;
   }
 
+  private handleStyleCommand(command: VoiceCommand): Element | null {
+    const element = this.getTargetElement(command) as HTMLElement;
+    if (!element || !command.styles) return null;
+
+    // Apply multiple styles in a single command for undo/redo
+    const styleCommands: SetStyleCommand[] = [];
+
+    for (const style of command.styles) {
+      const oldValue = element.style.getPropertyValue(style.property) || '';
+      const cmd = new SetStyleCommand(element, style.property, style.value);
+      styleCommands.push(cmd);
+      this.history.execute(cmd);
+    }
+
+    return element;
+  }
+
   private getTargetElement(command: VoiceCommand): Element | null {
     switch (command.targetType) {
       case 'current':
@@ -352,7 +371,12 @@ export class VoiceCommandHandler {
       'Move up',
       'Move down',
       'Delete',
-      'Remove'
+      'Remove',
+      'Style [property] [value]',
+      'Style [prop1] [val1] [prop2] [val2]',
+      'Style background red',
+      'Style padding 20px color white',
+      'Style border 1px solid black'
     ];
   }
 }

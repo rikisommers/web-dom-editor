@@ -9,12 +9,15 @@ import {
   DOMTreePayload
 } from './core/bridge-client.js';
 import { HistoryManager, Command } from './core/history.js';
+import { VoiceRecognitionManager, VoiceCommand } from './core/voice-recognition.js';
+import { VoiceCommandHandler } from './core/voice-commands.js';
 
 // Interfaces for UI components adapted for bridge communication
 export interface AppConfig {
   serverHttpUrl: string;
   serverWsUrl: string;
   initialFile?: string;
+  enableVoice?: boolean;
 }
 
 // Command classes for undo/redo via bridge
@@ -96,6 +99,16 @@ interface SelectionState {
   styles: ComputedStyles | null;
 }
 
+interface VoiceCommandRecord {
+  id: string;
+  timestamp: Date;
+  command: string;
+  action: string;
+  status: 'pending' | 'success' | 'error';
+  details?: string;
+  duration?: number;
+}
+
 type AppTool = 'select' | 'create-div' | 'create-span' | 'create-p' | 'create-h1' | 'create-img' | 'create-a' | 'create-button';
 
 export class App {
@@ -105,6 +118,12 @@ export class App {
   private config: AppConfig;
   private wsConnection: WebSocket | null = null;
 
+  // Voice recognition components
+  private voiceRecognition: VoiceRecognitionManager | null = null;
+  private voiceCommandHandler: VoiceCommandHandler | null = null;
+  private voiceCommandHistory: VoiceCommandRecord[] = [];
+  private activeVoiceCommand: string | null = null;
+
   // UI Elements
   private iframe: HTMLIFrameElement | null = null;
   private layerTreeEl: HTMLElement | null = null;
@@ -113,6 +132,7 @@ export class App {
   private overlayContainer: HTMLElement | null = null;
   private selectionOverlay: HTMLElement | null = null;
   private hoverOverlay: HTMLElement | null = null;
+  private voicePanelEl: HTMLElement | null = null;
 
   // State
   private selection: SelectionState = { path: null, info: null, styles: null };
@@ -130,6 +150,11 @@ export class App {
 
     this.container = document.createElement('div');
     this.container.id = 'wde-app';
+
+    // Initialize voice recognition if enabled
+    if (config.enableVoice !== false) {
+      this.setupVoiceRecognition();
+    }
 
     this.setupUI();
     this.setupBridgeHandlers();
@@ -151,6 +176,10 @@ export class App {
         <div id="wde-right-panel">
           <div class="wde-panel-header">Properties</div>
           <div id="wde-inspector"></div>
+          ${this.voiceRecognition ? `
+          <div class="wde-panel-header">Voice Commands</div>
+          <div id="wde-voice-panel"></div>
+          ` : ''}
         </div>
       </div>
       <div id="wde-status-bar">
@@ -165,6 +194,7 @@ export class App {
     this.inspectorEl = this.container.querySelector('#wde-inspector');
     this.toolbarEl = this.container.querySelector('#wde-toolbar');
     this.overlayContainer = this.container.querySelector('#wde-overlay-container');
+    this.voicePanelEl = this.container.querySelector('#wde-voice-panel');
 
     // Create overlays
     this.selectionOverlay = document.createElement('div');
@@ -245,6 +275,27 @@ export class App {
           </svg>
         </button>
       </div>
+      ${this.voiceRecognition ? `
+      <div class="wde-toolbar-separator"></div>
+      <div class="wde-toolbar-group">
+        <button class="wde-toolbar-btn" data-action="voice-toggle" title="Toggle Voice Commands">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <path d="M12 19v4"/>
+            <path d="M8 23h8"/>
+          </svg>
+          <div class="wde-voice-indicator"></div>
+        </button>
+        <button class="wde-toolbar-btn" data-action="voice-help" title="Voice Commands Help">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
+      </div>
+      ` : ''}
     `;
 
     // Setup toolbar event listeners
@@ -289,6 +340,12 @@ export class App {
         break;
       case 'redo':
         this.history.redo();
+        break;
+      case 'voice-toggle':
+        this.toggleVoiceRecognition();
+        break;
+      case 'voice-help':
+        this.showVoiceHelp();
         break;
     }
   }
@@ -995,5 +1052,397 @@ export class App {
       this.wsConnection.close();
     }
     this.container.remove();
+  }
+
+  // Voice Recognition Methods
+  private setupVoiceRecognition(): void {
+    this.voiceRecognition = new VoiceRecognitionManager();
+
+    // Create a simple selection manager that works with bridge
+    const bridgeSelectionManager = {
+      getFirstSelected: () => this.selection.path,
+      getSelected: () => this.selection.path ? [this.selection.path] : [],
+      select: (path: any) => {
+        if (typeof path === 'string') {
+          // Handle ID/class selection by triggering a click on the element in the iframe
+          const iframe = this.iframe;
+          if (iframe && iframe.contentWindow) {
+            const element = iframe.contentDocument?.getElementById(path) ||
+                          iframe.contentDocument?.getElementsByClassName(path)[0];
+            if (element) {
+              // Simulate a click to select the element through the bridge
+              const event = new MouseEvent('click', { bubbles: true });
+              element.dispatchEvent(event);
+            }
+          }
+        }
+      },
+      clear: () => this.clearSelection(),
+      isSelected: () => !!this.selection.path,
+      onChange: () => {}, // Not needed for this implementation
+    };
+
+    this.voiceCommandHandler = new VoiceCommandHandler(bridgeSelectionManager as any, this.history);
+
+    // Handle voice commands
+    this.voiceRecognition.onCommand((command: VoiceCommand) => {
+      this.handleVoiceCommand(command);
+    });
+
+    // Handle voice status changes
+    this.voiceRecognition.onStatusChange((listening: boolean) => {
+      this.updateVoiceStatus(listening);
+    });
+
+    // Handle voice errors
+    this.voiceRecognition.onError((error: string) => {
+      this.showVoiceFeedback(error, 'error');
+    });
+
+    // Initialize voice panel
+    this.initializeVoicePanel();
+  }
+
+  private handleVoiceCommand(command: VoiceCommand): void {
+    if (!this.voiceCommandHandler) return;
+
+    // Create command record
+    const commandRecord: VoiceCommandRecord = {
+      id: `cmd_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      timestamp: new Date(),
+      command: this.formatVoiceCommand(command),
+      action: command.action,
+      status: 'pending',
+    };
+
+    // Add to history and update UI
+    this.addVoiceCommandRecord(commandRecord);
+    this.activeVoiceCommand = commandRecord.command;
+    this.updateVoicePanel();
+
+    const startTime = Date.now();
+
+    try {
+      // Handle bridge-specific commands
+      if (command.action === 'style' && command.styles) {
+        this.handleVoiceStyleCommand(command);
+
+        // Mark as success
+        commandRecord.status = 'success';
+        commandRecord.duration = Date.now() - startTime;
+        commandRecord.details = `Applied ${command.styles.length} CSS properties`;
+        this.updateVoiceCommandRecord(commandRecord);
+        this.showVoiceFeedback(`✓ ${command.action}`, 'success');
+        return;
+      }
+
+      // Use existing command handler for other commands
+      const result = this.voiceCommandHandler.executeCommand(command);
+
+      if (result) {
+        commandRecord.status = 'success';
+        commandRecord.duration = Date.now() - startTime;
+        commandRecord.details = 'Command executed successfully';
+        this.updateVoiceCommandRecord(commandRecord);
+        this.showVoiceFeedback(`✓ ${command.action}`, 'success');
+      } else {
+        commandRecord.status = 'error';
+        commandRecord.duration = Date.now() - startTime;
+        commandRecord.details = 'Command failed to execute';
+        this.updateVoiceCommandRecord(commandRecord);
+        this.showVoiceFeedback(`✗ Failed: ${command.action}`, 'error');
+      }
+    } catch (error) {
+      commandRecord.status = 'error';
+      commandRecord.duration = Date.now() - startTime;
+      commandRecord.details = `Error: ${error}`;
+      this.updateVoiceCommandRecord(commandRecord);
+      console.error('[App] Voice command error:', error);
+      this.showVoiceFeedback(`Error: ${error}`, 'error');
+    }
+
+    // Clear active command after a delay
+    setTimeout(() => {
+      this.activeVoiceCommand = null;
+      this.updateVoicePanel();
+    }, 2000);
+  }
+
+  private handleVoiceStyleCommand(command: VoiceCommand): void {
+    if (!this.selection.path || !command.styles) return;
+
+    // Apply styles using bridge
+    for (const style of command.styles) {
+      const oldValue = ''; // We can't easily get old values in bridge mode
+      const cmd = new BridgeSetStyleCommand(
+        this.bridge,
+        this.selection.path,
+        style.property,
+        style.value,
+        oldValue
+      );
+      this.history.execute(cmd);
+    }
+
+    this.showVoiceFeedback(`✓ Applied ${command.styles.length} CSS properties`, 'success');
+  }
+
+  private toggleVoiceRecognition(): void {
+    if (!this.voiceRecognition) return;
+
+    if (this.voiceRecognition.getListening()) {
+      this.voiceRecognition.stop();
+      this.showVoiceFeedback('🎤 Voice recognition stopped', 'info');
+    } else {
+      this.voiceRecognition.start();
+      this.showVoiceFeedback('🎤 Listening for commands...', 'info');
+    }
+  }
+
+  private updateVoiceStatus(listening: boolean): void {
+    const voiceBtn = this.toolbarEl?.querySelector('[data-action="voice-toggle"]');
+    if (voiceBtn) {
+      voiceBtn.className = `wde-toolbar-btn ${listening ? 'active listening' : ''}`;
+    }
+  }
+
+  private showVoiceHelp(): void {
+    const helpModal = this.createVoiceHelpModal();
+    document.body.appendChild(helpModal);
+
+    const removeModal = () => {
+      if (helpModal.parentNode) {
+        helpModal.remove();
+      }
+    };
+
+    helpModal.addEventListener('click', removeModal);
+    setTimeout(removeModal, 10000);
+  }
+
+  private createVoiceHelpModal(): HTMLElement {
+    const modal = document.createElement('div');
+    modal.className = 'wde-voice-help-modal';
+    modal.innerHTML = `
+      <div class="wde-voice-help-content">
+        <h3>🎤 Voice Commands</h3>
+        <div class="wde-voice-help-commands">
+          <div class="wde-voice-help-group">
+            <h4>🎯 Target Elements</h4>
+            <ul>
+              <li><strong>Select element by id [name]</strong></li>
+              <li><strong>Target class name [name]</strong></li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>🎨 CSS Styling</h4>
+            <ul>
+              <li><strong>Style [property] [value]</strong></li>
+              <li><strong>Style [prop1] [val1] [prop2] [val2]</strong></li>
+              <li><em>Examples: "style background red", "style padding 20px color white"</em></li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>➕ Create Elements</h4>
+            <ul>
+              <li><strong>Append [element]</strong></li>
+              <li><strong>Prepend [element]</strong></li>
+              <li><em>Elements: div, span, paragraph, button, heading</em></li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>🔄 Modify Elements</h4>
+            <ul>
+              <li><strong>Change to [element]</strong></li>
+              <li><strong>Move up / Move down</strong></li>
+              <li><strong>Delete / Remove</strong></li>
+            </ul>
+          </div>
+        </div>
+        <div class="wde-voice-help-footer">
+          <small>Click anywhere to close • Voice powered by Web Speech API</small>
+        </div>
+      </div>
+    `;
+
+    return modal;
+  }
+
+  private showVoiceFeedback(message: string, type: 'success' | 'error' | 'info'): void {
+    const feedback = document.createElement('div');
+    feedback.className = `wde-voice-feedback ${type}`;
+    feedback.textContent = message;
+
+    document.body.appendChild(feedback);
+
+    setTimeout(() => {
+      if (feedback.parentNode) {
+        feedback.style.opacity = '0';
+        feedback.style.transform = 'translateX(100%)';
+        setTimeout(() => feedback.remove(), 300);
+      }
+    }, 3000);
+  }
+
+  // Public API for voice recognition
+  isVoiceEnabled(): boolean {
+    return this.voiceRecognition !== null;
+  }
+
+  isVoiceSupported(): boolean {
+    return this.voiceRecognition ? this.voiceRecognition.isSupported() : false;
+  }
+
+  isVoiceListening(): boolean {
+    return this.voiceRecognition ? this.voiceRecognition.getListening() : false;
+  }
+
+  // Voice Panel Management Methods
+  private initializeVoicePanel(): void {
+    if (!this.voicePanelEl) return;
+
+    this.renderVoicePanel();
+  }
+
+  private renderVoicePanel(): void {
+    if (!this.voicePanelEl) return;
+
+    const isListening = this.voiceRecognition?.getListening() || false;
+    const isSupported = this.voiceRecognition?.isSupported() || false;
+
+    this.voicePanelEl.innerHTML = `
+      <div class="wde-voice-panel">
+        <div class="wde-voice-status-section">
+          <div class="wde-voice-status-indicator ${isListening ? 'listening' : isSupported ? 'ready' : 'disabled'}">
+            <div class="wde-voice-status-icon">🎤</div>
+            <div class="wde-voice-status-text">
+              ${isListening ? 'Listening...' : isSupported ? 'Ready' : 'Not Supported'}
+            </div>
+          </div>
+        </div>
+
+        ${this.activeVoiceCommand ? `
+        <div class="wde-voice-active-section">
+          <div class="wde-voice-section-header">Active Command</div>
+          <div class="wde-voice-active-command">
+            <div class="wde-voice-command-text">${this.activeVoiceCommand}</div>
+            <div class="wde-voice-command-spinner"></div>
+          </div>
+        </div>
+        ` : ''}
+
+        <div class="wde-voice-history-section">
+          <div class="wde-voice-section-header">
+            Command History
+            ${this.voiceCommandHistory.length > 0 ? `
+            <button class="wde-voice-clear-btn" onclick="window.webDomEditor?.clearVoiceHistory()">Clear</button>
+            ` : ''}
+          </div>
+          <div class="wde-voice-history-list">
+            ${this.voiceCommandHistory.length === 0 ? `
+              <div class="wde-voice-history-empty">
+                No commands yet. Click the microphone to start!
+              </div>
+            ` : this.voiceCommandHistory.slice(-10).reverse().map(record => `
+              <div class="wde-voice-history-item ${record.status}">
+                <div class="wde-voice-history-command">${record.command}</div>
+                <div class="wde-voice-history-meta">
+                  <span class="wde-voice-history-status">
+                    ${record.status === 'success' ? '✓' : record.status === 'error' ? '✗' : '⏳'}
+                  </span>
+                  <span class="wde-voice-history-time">${this.formatTime(record.timestamp)}</span>
+                  ${record.duration ? `<span class="wde-voice-history-duration">${record.duration}ms</span>` : ''}
+                </div>
+                ${record.details ? `<div class="wde-voice-history-details">${record.details}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="wde-voice-stats-section">
+          <div class="wde-voice-section-header">Statistics</div>
+          <div class="wde-voice-stats">
+            <div class="wde-voice-stat">
+              <div class="wde-voice-stat-value">${this.voiceCommandHistory.length}</div>
+              <div class="wde-voice-stat-label">Total</div>
+            </div>
+            <div class="wde-voice-stat">
+              <div class="wde-voice-stat-value">${this.voiceCommandHistory.filter(r => r.status === 'success').length}</div>
+              <div class="wde-voice-stat-label">Success</div>
+            </div>
+            <div class="wde-voice-stat">
+              <div class="wde-voice-stat-value">${this.voiceCommandHistory.filter(r => r.status === 'error').length}</div>
+              <div class="wde-voice-stat-label">Failed</div>
+            </div>
+            ${this.voiceCommandHistory.length > 0 ? `
+            <div class="wde-voice-stat">
+              <div class="wde-voice-stat-value">${Math.round((this.voiceCommandHistory.filter(r => r.status === 'success').length / this.voiceCommandHistory.length) * 100)}%</div>
+              <div class="wde-voice-stat-label">Success Rate</div>
+            </div>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private updateVoicePanel(): void {
+    this.renderVoicePanel();
+  }
+
+  private addVoiceCommandRecord(record: VoiceCommandRecord): void {
+    this.voiceCommandHistory.push(record);
+
+    // Keep only last 50 commands
+    if (this.voiceCommandHistory.length > 50) {
+      this.voiceCommandHistory = this.voiceCommandHistory.slice(-50);
+    }
+  }
+
+  private updateVoiceCommandRecord(record: VoiceCommandRecord): void {
+    const index = this.voiceCommandHistory.findIndex(r => r.id === record.id);
+    if (index >= 0) {
+      this.voiceCommandHistory[index] = record;
+    }
+    this.updateVoicePanel();
+  }
+
+  private formatVoiceCommand(command: VoiceCommand): string {
+    if (command.action === 'style' && command.styles) {
+      const styleStr = command.styles.map(s => `${s.property}: ${s.value}`).join(', ');
+      return `style ${styleStr}`;
+    }
+
+    if (command.action === 'select' && command.target) {
+      return `select ${command.targetType} ${command.target}`;
+    }
+
+    if (command.action === 'create' && command.element) {
+      return `${command.position} ${command.element}`;
+    }
+
+    if (command.action === 'changeType' && command.element) {
+      return `change to ${command.element}`;
+    }
+
+    if (command.action === 'move' && command.direction) {
+      return `move ${command.direction}`;
+    }
+
+    return command.action;
+  }
+
+  private formatTime(date: Date): string {
+    return date.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+  // Public method to clear voice history (called from UI)
+  clearVoiceHistory(): void {
+    this.voiceCommandHistory = [];
+    this.updateVoicePanel();
   }
 }

@@ -13,7 +13,8 @@ function getConfig(): AppConfig {
   return {
     serverHttpUrl: params.get('http') || 'http://localhost:3000',
     serverWsUrl: params.get('ws') || 'ws://localhost:6666',
-    initialFile: params.get('file') || 'index.html'
+    initialFile: params.get('file') || 'index.html',
+    enableVoice: true  // Enable voice by default
   };
 }
 

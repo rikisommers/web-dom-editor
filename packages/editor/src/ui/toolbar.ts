@@ -263,6 +263,15 @@ export class Toolbar {
               <li><strong>Delete</strong> / <strong>Remove</strong> - Delete selected element</li>
             </ul>
           </div>
+          <div class="wde-voice-help-group">
+            <h4>CSS Styling</h4>
+            <ul>
+              <li><strong>Style [property] [value]</strong> - Apply single CSS property</li>
+              <li><strong>Style [prop1] [val1] [prop2] [val2]</strong> - Chain multiple properties</li>
+              <li><em>Examples: "style background red", "style padding 20px color white"</em></li>
+              <li><em>Properties: background, color, padding, margin, width, height, border, font, etc.</em></li>
+            </ul>
+          </div>
         </div>
         <div class="wde-voice-help-footer">
           <small>Click anywhere to close</small>

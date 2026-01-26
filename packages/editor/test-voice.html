@@ -51,8 +51,186 @@
       background: #218838;
     }
 
-    /* Import voice styles */
-    @import url('./src/styles/voice.css');
+    /* Voice Recognition UI Styles */
+    .wde-toolbar-btn.listening {
+      animation: voice-pulse 1.5s ease-in-out infinite;
+      background: #ff6b6b;
+      color: white;
+    }
+
+    .wde-voice-indicator {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #00ff00;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    .wde-toolbar-btn.listening .wde-voice-indicator {
+      opacity: 1;
+      animation: voice-indicator-blink 1s ease-in-out infinite;
+    }
+
+    @keyframes voice-pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes voice-indicator-blink {
+      0%, 50% { opacity: 1; }
+      51%, 100% { opacity: 0.3; }
+    }
+
+    /* Voice Help Modal */
+    .wde-voice-help-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      animation: voice-modal-fade-in 0.3s ease;
+    }
+
+    .wde-voice-help-content {
+      background: white;
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 600px;
+      max-height: 80vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+      cursor: default;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .wde-voice-help-content h3 {
+      margin: 0 0 20px 0;
+      color: #333;
+      font-size: 24px;
+      font-weight: 600;
+      text-align: center;
+      border-bottom: 2px solid #f0f0f0;
+      padding-bottom: 12px;
+    }
+
+    .wde-voice-help-commands {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    .wde-voice-help-group {
+      background: #f9f9f9;
+      padding: 16px;
+      border-radius: 8px;
+      border-left: 4px solid #007bff;
+    }
+
+    .wde-voice-help-group h4 {
+      margin: 0 0 12px 0;
+      color: #007bff;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .wde-voice-help-group ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .wde-voice-help-group li {
+      margin-bottom: 8px;
+      padding-left: 0;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .wde-voice-help-group li strong {
+      color: #333;
+      font-weight: 600;
+    }
+
+    .wde-voice-help-group li em {
+      color: #666;
+      font-style: italic;
+      font-size: 12px;
+      display: block;
+      margin-top: 4px;
+    }
+
+    .wde-voice-help-footer {
+      text-align: center;
+      padding-top: 16px;
+      border-top: 1px solid #e0e0e0;
+    }
+
+    .wde-voice-help-footer small {
+      color: #666;
+      font-size: 12px;
+    }
+
+    @keyframes voice-modal-fade-in {
+      from {
+        opacity: 0;
+        transform: scale(0.9);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    /* Voice command feedback */
+    .wde-voice-feedback {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #333;
+      color: white;
+      padding: 12px 16px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      z-index: 9999;
+      max-width: 300px;
+      font-size: 14px;
+      animation: voice-feedback-slide-in 0.3s ease;
+    }
+
+    .wde-voice-feedback.success {
+      background: #28a745;
+    }
+
+    .wde-voice-feedback.error {
+      background: #dc3545;
+    }
+
+    .wde-voice-feedback.info {
+      background: #007bff;
+    }
+
+    @keyframes voice-feedback-slide-in {
+      from {
+        transform: translateX(100%);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
 
     /* Basic toolbar styles for test */
     .wde-toolbar {
@@ -191,6 +369,9 @@
         <li><strong>change to heading</strong> - Convert current element to h1</li>
         <li><strong>move up/down</strong> - Reorder elements</li>
         <li><strong>delete</strong> - Remove current element</li>
+        <li><strong>style background red</strong> - Set background color to red</li>
+        <li><strong>style padding 20px color white</strong> - Chain multiple CSS properties</li>
+        <li><strong>style border 1px solid black</strong> - Set border with shorthand</li>
       </ul>
 
       <div>
@@ -207,21 +388,26 @@
       <button class="test-button" id="btn1">Button 1</button>
       <button class="test-button" id="btn2">Button 2</button>
 
-      <div class="test-box" id="box1">
+      <div class="test-box" id="box1" style="padding: 10px; background: #f0f0f0; margin: 10px; border: 1px solid #ccc;">
         <span>Span inside box 1</span>
       </div>
 
-      <div class="test-box" id="box2">
+      <div class="test-box" id="box2" style="padding: 15px; background: #e8f4fd; margin: 10px; border: 2px dashed #007bff;">
         <span>Span inside box 2</span>
-        <p>Paragraph in box 2</p>
+        <p style="margin: 5px 0;">Paragraph in box 2</p>
+      </div>
+
+      <div id="style-test" style="width: 200px; height: 100px; background: lightblue; padding: 20px; border-radius: 8px;">
+        <h3>Style Test Area</h3>
+        <p>Try voice commands like "style background red" or "style padding 30px color white"</p>
       </div>
     </div>
   </div>
 
   <script type="module">
     // Import voice recognition modules
-    import { VoiceRecognitionManager } from './src/core/voice-recognition.js';
-    import { VoiceCommandHandler } from './src/core/voice-commands.js';
+    import { VoiceRecognitionManager } from '/src/core/voice-recognition.ts';
+    import { VoiceCommandHandler } from '/src/core/voice-commands.ts';
 
     // Simple selection manager for testing
     class SimpleSelectionManager {
@@ -444,6 +630,15 @@
                 <li><strong>Move up</strong> - Move element up in order</li>
                 <li><strong>Move down</strong> - Move element down in order</li>
                 <li><strong>Delete</strong> / <strong>Remove</strong> - Delete selected element</li>
+              </ul>
+            </div>
+            <div class="wde-voice-help-group">
+              <h4>CSS Styling</h4>
+              <ul>
+                <li><strong>Style [property] [value]</strong> - Apply single CSS property</li>
+                <li><strong>Style [prop1] [val1] [prop2] [val2]</strong> - Chain multiple properties</li>
+                <li><em>Examples: "style background red", "style padding 20px color white"</em></li>
+                <li><em>Properties: background, color, padding, margin, width, height, border, font, etc.</em></li>
               </ul>
             </div>
           </div>
