@@ -1,4 +1,5 @@
 /* Web DOM Editor Styles */
+@import './styles/voice.css';
 :root {
   --wde-bg-primary: #1e1e1e;
   --wde-bg-secondary: #252526;

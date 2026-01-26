@@ -80,7 +80,9 @@ export class StaticServer {
   }
 
   private async serveFile(req: Request, res: Response): Promise<void> {
-    let filePath = join(this.config.rootDir, req.path);
+    // Normalize path: remove leading slash to ensure it's relative to rootDir
+    const normalizedPath = req.path.startsWith('/') ? req.path.slice(1) : req.path;
+    let filePath = join(this.config.rootDir, normalizedPath);
 
     // Check if path is a directory and serve index.html
     try {

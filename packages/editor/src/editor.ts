@@ -17,10 +17,13 @@ import { OverlayManager, ResizeHandle } from './ui/overlay.js';
 import { Toolbar, ToolbarAction } from './ui/toolbar.js';
 import { LayerTree } from './ui/layer-tree.js';
 import { Inspector } from './ui/inspector.js';
+import { VoiceRecognitionManager, VoiceCommand } from './core/voice-recognition.js';
+import { VoiceCommandHandler } from './core/voice-commands.js';
 
 export interface EditorOptions {
   serverUrl?: string;
   filePath?: string;
+  enableVoice?: boolean;
 }
 
 export class Editor {
@@ -33,6 +36,8 @@ export class Editor {
   private toolbar: Toolbar;
   private layerTree: LayerTree;
   private inspector: Inspector;
+  private voiceRecognition: VoiceRecognitionManager | null = null;
+  private voiceCommandHandler: VoiceCommandHandler | null = null;
 
   private resizeStartWidth = 0;
   private resizeStartHeight = 0;
@@ -53,6 +58,12 @@ export class Editor {
     this.layerTree = new LayerTree();
     this.inspector = new Inspector();
 
+    // Initialize voice recognition if enabled
+    if (options.enableVoice !== false) {
+      this.voiceRecognition = new VoiceRecognitionManager();
+      this.voiceCommandHandler = new VoiceCommandHandler(this.selection, this.history);
+    }
+
     this.filePath = options.filePath || null;
 
     // Create main container
@@ -62,6 +73,7 @@ export class Editor {
     this.setupUI();
     this.setupEventListeners();
     this.setupKeyboardShortcuts();
+    this.setupVoiceRecognition();
   }
 
   private setupUI(): void {
@@ -353,6 +365,12 @@ export class Editor {
       case 'unwrap':
         this.unwrapSelected();
         break;
+      case 'voice-toggle':
+        this.toggleVoiceRecognition();
+        break;
+      case 'voice-help':
+        this.showVoiceHelp();
+        break;
       // create-* and select handled by click
     }
   }
@@ -578,5 +596,90 @@ export class Editor {
 
   getHistory(): HistoryManager {
     return this.history;
+  }
+
+  // Voice Recognition Methods
+  private setupVoiceRecognition(): void {
+    if (!this.voiceRecognition || !this.voiceCommandHandler) return;
+
+    // Handle voice commands
+    this.voiceRecognition.onCommand((command: VoiceCommand) => {
+      this.handleVoiceCommand(command);
+    });
+
+    // Handle voice status changes
+    this.voiceRecognition.onStatusChange((listening: boolean) => {
+      this.toolbar.updateVoiceStatus(listening);
+    });
+
+    // Handle voice errors
+    this.voiceRecognition.onError((error: string) => {
+      this.showVoiceFeedback(error, 'error');
+    });
+  }
+
+  private handleVoiceCommand(command: VoiceCommand): void {
+    if (!this.voiceCommandHandler) return;
+
+    try {
+      const result = this.voiceCommandHandler.executeCommand(command);
+
+      if (result) {
+        this.showVoiceFeedback(`Executed: ${command.action}`, 'success');
+        this.scheduleSave();
+        this.overlay.refresh();
+      } else {
+        this.showVoiceFeedback(`Failed to execute: ${command.action}`, 'error');
+      }
+    } catch (error) {
+      console.error('[Editor] Voice command error:', error);
+      this.showVoiceFeedback(`Error executing command: ${error}`, 'error');
+    }
+  }
+
+  private toggleVoiceRecognition(): void {
+    if (!this.voiceRecognition) return;
+
+    if (this.voiceRecognition.getListening()) {
+      this.voiceRecognition.stop();
+      this.showVoiceFeedback('Voice recognition stopped', 'info');
+    } else {
+      this.voiceRecognition.start();
+      this.showVoiceFeedback('Voice recognition started - say a command', 'info');
+    }
+  }
+
+  private showVoiceHelp(): void {
+    this.toolbar.showVoiceHelp();
+  }
+
+  private showVoiceFeedback(message: string, type: 'success' | 'error' | 'info'): void {
+    const feedback = document.createElement('div');
+    feedback.className = `wde-voice-feedback ${type}`;
+    feedback.textContent = message;
+
+    document.body.appendChild(feedback);
+
+    // Auto-remove after 3 seconds
+    setTimeout(() => {
+      if (feedback.parentNode) {
+        feedback.style.opacity = '0';
+        feedback.style.transform = 'translateX(100%)';
+        setTimeout(() => feedback.remove(), 300);
+      }
+    }, 3000);
+  }
+
+  // Public API for voice recognition
+  isVoiceEnabled(): boolean {
+    return this.voiceRecognition !== null;
+  }
+
+  isVoiceSupported(): boolean {
+    return this.voiceRecognition ? this.voiceRecognition.isSupported() : false;
+  }
+
+  isVoiceListening(): boolean {
+    return this.voiceRecognition ? this.voiceRecognition.getListening() : false;
   }
 }

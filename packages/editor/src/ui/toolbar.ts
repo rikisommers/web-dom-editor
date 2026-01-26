@@ -12,7 +12,9 @@ export type ToolbarAction =
   | 'wrap'
   | 'unwrap'
   | 'undo'
-  | 'redo';
+  | 'redo'
+  | 'voice-toggle'
+  | 'voice-help';
 
 export type ToolbarActionHandler = (action: ToolbarAction) => void;
 
@@ -20,12 +22,20 @@ export class Toolbar {
   private container: HTMLElement;
   private handlers: Set<ToolbarActionHandler> = new Set();
   private currentTool: ToolbarAction = 'select';
+  private voiceListening = false;
+  private voiceSupported = false;
 
   constructor() {
     this.container = document.createElement('div');
     this.container.id = 'wde-toolbar';
+    this.voiceSupported = this.checkVoiceSupport();
     this.container.innerHTML = this.render();
     this.setupEventListeners();
+  }
+
+  private checkVoiceSupport(): boolean {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    return !!SpeechRecognition;
   }
 
   private render(): string {
@@ -110,6 +120,27 @@ export class Toolbar {
           </svg>
         </button>
       </div>
+      ${this.voiceSupported ? `
+      <div class="wde-toolbar-separator"></div>
+      <div class="wde-toolbar-group">
+        <button class="wde-toolbar-btn ${this.voiceListening ? 'active listening' : ''}" data-action="voice-toggle" title="Toggle Voice Commands">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <path d="M12 19v4"/>
+            <path d="M8 23h8"/>
+          </svg>
+          <div class="wde-voice-indicator"></div>
+        </button>
+        <button class="wde-toolbar-btn" data-action="voice-help" title="Voice Commands Help">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
+      </div>
+      ` : ''}
     `;
   }
 
@@ -170,6 +201,76 @@ export class Toolbar {
 
   getCurrentTool(): ToolbarAction {
     return this.currentTool;
+  }
+
+  updateVoiceStatus(listening: boolean): void {
+    this.voiceListening = listening;
+    const voiceBtn = this.container.querySelector('[data-action="voice-toggle"]');
+    if (voiceBtn) {
+      voiceBtn.className = `wde-toolbar-btn ${listening ? 'active listening' : ''}`;
+    }
+  }
+
+  showVoiceHelp(): void {
+    const helpModal = this.createVoiceHelpModal();
+    document.body.appendChild(helpModal);
+
+    // Auto-remove after 5 seconds or on click
+    const removeModal = () => {
+      if (helpModal.parentNode) {
+        helpModal.remove();
+      }
+    };
+
+    helpModal.addEventListener('click', removeModal);
+    setTimeout(removeModal, 8000);
+  }
+
+  private createVoiceHelpModal(): HTMLElement {
+    const modal = document.createElement('div');
+    modal.className = 'wde-voice-help-modal';
+    modal.innerHTML = `
+      <div class="wde-voice-help-content">
+        <h3>Voice Commands</h3>
+        <div class="wde-voice-help-commands">
+          <div class="wde-voice-help-group">
+            <h4>Target Elements</h4>
+            <ul>
+              <li><strong>Select element by id [name]</strong> - Select element with specific ID</li>
+              <li><strong>Target class name [name]</strong> - Select element with specific class</li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>Create Elements</h4>
+            <ul>
+              <li><strong>Append [element]</strong> - Add element to end of current selection</li>
+              <li><strong>Prepend [element]</strong> - Add element to beginning of current selection</li>
+              <li><em>Elements: div, span, paragraph, button, heading, image, link</em></li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>Modify Elements</h4>
+            <ul>
+              <li><strong>Change to [element]</strong> - Convert current element type</li>
+              <li><strong>Make this a [element]</strong> - Convert current element type</li>
+            </ul>
+          </div>
+          <div class="wde-voice-help-group">
+            <h4>Move Elements</h4>
+            <ul>
+              <li><strong>Move up</strong> - Move element up in order</li>
+              <li><strong>Move down</strong> - Move element down in order</li>
+              <li><strong>Delete</strong> / <strong>Remove</strong> - Delete selected element</li>
+            </ul>
+          </div>
+        </div>
+        <div class="wde-voice-help-footer">
+          <small>Click anywhere to close</small>
+        </div>
+      </div>
+    `;
+
+    return modal;
   }
 
   getElement(): HTMLElement {

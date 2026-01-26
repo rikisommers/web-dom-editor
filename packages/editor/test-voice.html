@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voice DOM Editor Test</title>
+  <style>
+    /* Basic styles for testing */
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+    }
+
+    .test-content {
+      max-width: 800px;
+      margin: 0 auto;
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+
+    .test-header {
+      background: #007bff;
+      color: white;
+      padding: 15px;
+      border-radius: 4px;
+      margin-bottom: 20px;
+    }
+
+    .test-section {
+      margin: 20px 0;
+      padding: 15px;
+      border: 2px solid #e0e0e0;
+      border-radius: 4px;
+    }
+
+    .test-button {
+      background: #28a745;
+      color: white;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 5px;
+    }
+
+    .test-button:hover {
+      background: #218838;
+    }
+
+    /* Import voice styles */
+    @import url('./src/styles/voice.css');
+
+    /* Basic toolbar styles for test */
+    .wde-toolbar {
+      background: #333;
+      color: white;
+      padding: 10px;
+      border-radius: 4px;
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .wde-toolbar-btn {
+      background: #555;
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      position: relative;
+    }
+
+    .wde-toolbar-btn:hover {
+      background: #666;
+    }
+
+    .wde-toolbar-btn.active {
+      background: #007bff;
+    }
+
+    .wde-toolbar-btn.listening {
+      background: #dc3545;
+      animation: voice-pulse 1.5s ease-in-out infinite;
+    }
+
+    .wde-voice-indicator {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #00ff00;
+      opacity: 0;
+    }
+
+    .wde-toolbar-btn.listening .wde-voice-indicator {
+      opacity: 1;
+      animation: voice-indicator-blink 1s ease-in-out infinite;
+    }
+
+    @keyframes voice-pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes voice-indicator-blink {
+      0%, 50% { opacity: 1; }
+      51%, 100% { opacity: 0.3; }
+    }
+
+    .selected-element {
+      outline: 2px solid #007bff !important;
+      background-color: rgba(0, 123, 255, 0.1) !important;
+    }
+
+    .status-panel {
+      background: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 4px;
+      padding: 15px;
+      margin: 20px 0;
+    }
+
+    .status-panel h3 {
+      margin-top: 0;
+      color: #495057;
+    }
+
+    .command-log {
+      background: #000;
+      color: #00ff00;
+      padding: 10px;
+      border-radius: 4px;
+      height: 150px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 12px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="test-content">
+    <div class="test-header" id="header">
+      <h1>Voice DOM Editor Test</h1>
+      <p>Test the voice recognition system with live DOM manipulation</p>
+    </div>
+
+    <div class="wde-toolbar">
+      <button class="wde-toolbar-btn" id="voice-toggle" title="Toggle Voice Commands">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <path d="M12 19v4"/>
+          <path d="M8 23h8"/>
+        </svg>
+        <div class="wde-voice-indicator"></div>
+        <span>Voice</span>
+      </button>
+
+      <button class="wde-toolbar-btn" id="voice-help" title="Voice Commands Help">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        Help
+      </button>
+
+      <span id="voice-status">Voice: Ready</span>
+    </div>
+
+    <div class="status-panel">
+      <h3>Voice Commands</h3>
+      <p>Click the voice button or say "start listening" to begin. Try commands like:</p>
+      <ul>
+        <li><strong>select element by id header</strong> - Select element with ID "header"</li>
+        <li><strong>target class name test-button</strong> - Select element with class "test-button"</li>
+        <li><strong>append div</strong> - Add a div to current selection</li>
+        <li><strong>change to heading</strong> - Convert current element to h1</li>
+        <li><strong>move up/down</strong> - Reorder elements</li>
+        <li><strong>delete</strong> - Remove current element</li>
+      </ul>
+
+      <div>
+        <strong>Selected:</strong> <span id="selected-info">None</span>
+      </div>
+
+      <div class="command-log" id="command-log"></div>
+    </div>
+
+    <div class="test-section" id="test-section">
+      <h2>Test Elements</h2>
+      <p class="intro-text">This is a test paragraph with some content.</p>
+
+      <button class="test-button" id="btn1">Button 1</button>
+      <button class="test-button" id="btn2">Button 2</button>
+
+      <div class="test-box" id="box1">
+        <span>Span inside box 1</span>
+      </div>
+
+      <div class="test-box" id="box2">
+        <span>Span inside box 2</span>
+        <p>Paragraph in box 2</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    // Import voice recognition modules
+    import { VoiceRecognitionManager } from './src/core/voice-recognition.js';
+    import { VoiceCommandHandler } from './src/core/voice-commands.js';
+
+    // Simple selection manager for testing
+    class SimpleSelectionManager {
+      constructor() {
+        this.selectedElement = null;
+        this.handlers = new Set();
+      }
+
+      select(element) {
+        // Clear previous selection
+        if (this.selectedElement) {
+          this.selectedElement.classList.remove('selected-element');
+        }
+
+        this.selectedElement = element;
+        if (element) {
+          element.classList.add('selected-element');
+        }
+
+        this.notifyChange();
+        this.updateSelectedInfo();
+      }
+
+      getFirstSelected() {
+        return this.selectedElement;
+      }
+
+      getSelected() {
+        return this.selectedElement ? [this.selectedElement] : [];
+      }
+
+      isSelected(element) {
+        return this.selectedElement === element;
+      }
+
+      clear() {
+        this.select(null);
+      }
+
+      onChange(handler) {
+        this.handlers.add(handler);
+        return () => this.handlers.delete(handler);
+      }
+
+      notifyChange() {
+        const elements = this.getSelected();
+        this.handlers.forEach(handler => handler(elements));
+      }
+
+      updateSelectedInfo() {
+        const info = document.getElementById('selected-info');
+        if (this.selectedElement) {
+          const tag = this.selectedElement.tagName.toLowerCase();
+          const id = this.selectedElement.id ? `#${this.selectedElement.id}` : '';
+          const classes = this.selectedElement.className ? `.${this.selectedElement.className.split(' ').join('.')}` : '';
+          info.textContent = `${tag}${id}${classes}`;
+        } else {
+          info.textContent = 'None';
+        }
+      }
+    }
+
+    // Simple history manager for testing
+    class SimpleHistoryManager {
+      constructor() {
+        this.commands = [];
+        this.currentIndex = -1;
+      }
+
+      execute(command) {
+        // Remove any commands after current index
+        this.commands = this.commands.slice(0, this.currentIndex + 1);
+
+        // Add new command
+        this.commands.push(command);
+        this.currentIndex++;
+
+        // Execute the command
+        command.execute();
+
+        this.logCommand(`Executed: ${command.description}`);
+      }
+
+      undo() {
+        if (this.currentIndex >= 0) {
+          const command = this.commands[this.currentIndex];
+          command.undo();
+          this.currentIndex--;
+          this.logCommand(`Undone: ${command.description}`);
+        }
+      }
+
+      redo() {
+        if (this.currentIndex < this.commands.length - 1) {
+          this.currentIndex++;
+          const command = this.commands[this.currentIndex];
+          command.execute();
+          this.logCommand(`Redone: ${command.description}`);
+        }
+      }
+
+      logCommand(message) {
+        const log = document.getElementById('command-log');
+        const time = new Date().toLocaleTimeString();
+        log.innerHTML += `<div>[${time}] ${message}</div>`;
+        log.scrollTop = log.scrollHeight;
+      }
+    }
+
+    // Initialize managers
+    const selection = new SimpleSelectionManager();
+    const history = new SimpleHistoryManager();
+    const voiceRecognition = new VoiceRecognitionManager();
+    const voiceCommandHandler = new VoiceCommandHandler(selection, history);
+
+    // Get UI elements
+    const voiceToggle = document.getElementById('voice-toggle');
+    const voiceHelp = document.getElementById('voice-help');
+    const voiceStatus = document.getElementById('voice-status');
+
+    // Setup voice recognition
+    voiceRecognition.onCommand((command) => {
+      history.logCommand(`Voice command: ${JSON.stringify(command)}`);
+
+      try {
+        const result = voiceCommandHandler.executeCommand(command);
+        if (result) {
+          showFeedback(`✓ ${command.action}`, 'success');
+        } else {
+          showFeedback(`✗ Failed: ${command.action}`, 'error');
+        }
+      } catch (error) {
+        history.logCommand(`Error: ${error.message}`);
+        showFeedback(`✗ Error: ${error.message}`, 'error');
+      }
+    });
+
+    voiceRecognition.onStatusChange((listening) => {
+      voiceToggle.classList.toggle('listening', listening);
+      voiceStatus.textContent = listening ? 'Voice: Listening...' : 'Voice: Ready';
+    });
+
+    voiceRecognition.onError((error) => {
+      history.logCommand(`Voice error: ${error}`);
+      showFeedback(`Voice error: ${error}`, 'error');
+    });
+
+    // Setup UI event listeners
+    voiceToggle.addEventListener('click', () => {
+      if (voiceRecognition.getListening()) {
+        voiceRecognition.stop();
+      } else {
+        voiceRecognition.start();
+      }
+    });
+
+    voiceHelp.addEventListener('click', () => {
+      showVoiceHelp();
+    });
+
+    // Add click selection for testing
+    document.addEventListener('click', (e) => {
+      // Don't interfere with toolbar
+      if (e.target.closest('.wde-toolbar')) return;
+
+      // Allow clicking on any element to select it
+      if (e.target !== document.body) {
+        selection.select(e.target);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+
+    // Utility functions
+    function showFeedback(message, type) {
+      const feedback = document.createElement('div');
+      feedback.className = `wde-voice-feedback ${type}`;
+      feedback.textContent = message;
+      document.body.appendChild(feedback);
+
+      setTimeout(() => {
+        feedback.style.opacity = '0';
+        feedback.style.transform = 'translateX(100%)';
+        setTimeout(() => feedback.remove(), 300);
+      }, 3000);
+    }
+
+    function showVoiceHelp() {
+      const modal = document.createElement('div');
+      modal.className = 'wde-voice-help-modal';
+      modal.innerHTML = `
+        <div class="wde-voice-help-content">
+          <h3>Voice Commands</h3>
+          <div class="wde-voice-help-commands">
+            <div class="wde-voice-help-group">
+              <h4>Target Elements</h4>
+              <ul>
+                <li><strong>Select element by id [name]</strong> - Select element with specific ID</li>
+                <li><strong>Target class name [name]</strong> - Select element with specific class</li>
+              </ul>
+            </div>
+            <div class="wde-voice-help-group">
+              <h4>Create Elements</h4>
+              <ul>
+                <li><strong>Append [element]</strong> - Add element to end of current selection</li>
+                <li><strong>Prepend [element]</strong> - Add element to beginning of current selection</li>
+                <li><em>Elements: div, span, paragraph, button, heading, image, link</em></li>
+              </ul>
+            </div>
+            <div class="wde-voice-help-group">
+              <h4>Modify Elements</h4>
+              <ul>
+                <li><strong>Change to [element]</strong> - Convert current element type</li>
+                <li><strong>Make this a [element]</strong> - Convert current element type</li>
+              </ul>
+            </div>
+            <div class="wde-voice-help-group">
+              <h4>Move Elements</h4>
+              <ul>
+                <li><strong>Move up</strong> - Move element up in order</li>
+                <li><strong>Move down</strong> - Move element down in order</li>
+                <li><strong>Delete</strong> / <strong>Remove</strong> - Delete selected element</li>
+              </ul>
+            </div>
+          </div>
+          <div class="wde-voice-help-footer">
+            <small>Click anywhere to close</small>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+
+      modal.addEventListener('click', () => modal.remove());
+      setTimeout(() => modal.remove(), 10000);
+    }
+
+    // Initialize
+    if (!voiceRecognition.isSupported()) {
+      voiceStatus.textContent = 'Voice: Not supported';
+      voiceToggle.disabled = true;
+      showFeedback('Voice recognition not supported in this browser', 'error');
+    } else {
+      history.logCommand('Voice recognition initialized successfully');
+      showFeedback('Voice recognition ready! Click the voice button to start.', 'info');
+    }
+
+    // Global access for debugging
+    window.testEditor = {
+      selection,
+      history,
+      voiceRecognition,
+      voiceCommandHandler
+    };
+  </script>
+</body>
+</html>
