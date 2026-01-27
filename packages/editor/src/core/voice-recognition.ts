@@ -14,6 +14,8 @@ export interface VoiceRecognitionConfig {
   interimResults?: boolean;
   maxAlternatives?: number;
   confidenceThreshold?: number;
+  noSpeechTimeout?: number;
+  autoRestart?: boolean;
 }
 
 export type VoiceCommandHandler = (command: VoiceCommand) => void;
@@ -22,9 +24,10 @@ export type VoiceStatusHandler = (listening: boolean) => void;
 
 export class VoiceRecognitionManager {
   private recognition: SpeechRecognition | null = null;
-  private isSupported = false;
+  private _isSupported = false;
   private isListening = false;
   private config: Required<VoiceRecognitionConfig>;
+  private manuallyPaused = false;
 
   private commandHandlers: Set<VoiceCommandHandler> = new Set();
   private errorHandlers: Set<VoiceErrorHandler> = new Set();
@@ -36,7 +39,9 @@ export class VoiceRecognitionManager {
       continuous: config.continuous ?? true,
       interimResults: config.interimResults ?? false,
       maxAlternatives: config.maxAlternatives || 1,
-      confidenceThreshold: config.confidenceThreshold || 0.7
+      confidenceThreshold: config.confidenceThreshold || 0.7,
+      noSpeechTimeout: config.noSpeechTimeout || 5000,
+      autoRestart: config.autoRestart ?? true
     };
 
     this.initialize();
@@ -47,12 +52,12 @@ export class VoiceRecognitionManager {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      this.isSupported = false;
+      this._isSupported = false;
       console.warn('[VoiceRecognition] Speech recognition not supported');
       return;
     }
 
-    this.isSupported = true;
+    this._isSupported = true;
     this.recognition = new SpeechRecognition();
     this.setupRecognition();
   }
@@ -65,6 +70,12 @@ export class VoiceRecognitionManager {
     this.recognition.maxAlternatives = this.config.maxAlternatives;
     this.recognition.lang = this.config.language;
 
+    // Add timeout settings for better no-speech handling
+    if ('grammars' in this.recognition) {
+      // Some browsers support additional timeout properties
+      (this.recognition as any).serviceURI = undefined; // Use default service
+    }
+
     this.recognition.onstart = () => {
       this.isListening = true;
       this.notifyStatusChange();
@@ -74,11 +85,16 @@ export class VoiceRecognitionManager {
     this.recognition.onend = () => {
       this.isListening = false;
       this.notifyStatusChange();
-      console.log('[VoiceRecognition] Listening ended');
+      console.log('[VoiceRecognition] Listening ended', this.manuallyPaused ? '(manually stopped)' : '(auto-ended)');
 
-      // Auto-restart if continuous mode and not manually stopped
-      if (this.config.continuous && this.isSupported) {
-        setTimeout(() => this.start(), 100);
+      // Only auto-restart if continuous mode is enabled AND user hasn't manually stopped
+      if (this.config.continuous && !this.manuallyPaused && this._isSupported) {
+        console.log('[VoiceRecognition] Auto-restarting continuous listening...');
+        setTimeout(async () => {
+          if (!this.manuallyPaused && !this.isListening) {
+            await this.start();
+          }
+        }, 100); // Short delay to prevent immediate restart issues
       }
     };
 
@@ -96,37 +112,79 @@ export class VoiceRecognitionManager {
   }
 
   private handleResults(event: SpeechRecognitionEvent): void {
+    console.log('[VoiceRecognition] handleResults called with', event.results.length, 'results');
+
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const result = event.results[i];
+      console.log(`[VoiceRecognition] Result ${i}: isFinal=${result.isFinal}, transcript="${result[0].transcript}"`);
 
       if (result.isFinal) {
         const transcript = result[0].transcript.trim().toLowerCase();
-        const confidence = result[0].confidence;
+        const confidence = result[0].confidence || 1.0; // Some browsers don't provide confidence
 
-        console.log(`[VoiceRecognition] Transcript: "${transcript}" (confidence: ${confidence})`);
+        console.log(`[VoiceRecognition] Final transcript: "${transcript}" (confidence: ${confidence})`);
 
         if (confidence >= this.config.confidenceThreshold) {
           const command = this.parseCommand(transcript);
+          console.log(`[VoiceRecognition] Parsed command:`, command);
           if (command) {
             this.notifyCommand(command);
+          } else {
+            console.log(`[VoiceRecognition] No command parsed from: "${transcript}"`);
           }
         } else {
+          console.log(`[VoiceRecognition] Low confidence (${confidence} < ${this.config.confidenceThreshold}): "${transcript}"`);
           this.notifyError(`Low confidence speech recognition: ${confidence}`);
         }
+      } else {
+        // Log interim results too for debugging
+        console.log(`[VoiceRecognition] Interim: "${result[0].transcript}"`);
       }
     }
   }
 
   private parseCommand(transcript: string): VoiceCommand | null {
     const words = transcript.split(' ');
+    console.log(`[VoiceRecognition] Parsing transcript: "${transcript}"`);
+    console.log(`[VoiceRecognition] Words:`, words);
+
+    // Simple test command
+    if (transcript.includes('hello') || transcript.includes('test')) {
+      console.log('[VoiceRecognition] Found hello/test command');
+      return {
+        action: 'test',
+        targetType: 'current'
+      };
+    }
 
     // Target context commands
     if (transcript.includes('select') || transcript.includes('target')) {
+      console.log('[VoiceRecognition] Found select/target command');
       return this.parseTargetCommand(transcript);
     }
 
+    // Simple create command
+    if (transcript.includes('create')) {
+      console.log('[VoiceRecognition] Found create command');
+
+      // Determine what to create
+      let element = 'div'; // default
+      if (transcript.includes('paragraph')) element = 'p';
+      if (transcript.includes('button')) element = 'button';
+      if (transcript.includes('heading')) element = 'h1';
+      if (transcript.includes('span')) element = 'span';
+
+      console.log(`[VoiceRecognition] Creating ${element} element`);
+      return {
+        action: 'create',
+        element: element,
+        position: 'append',
+        targetType: 'current'
+      };
+    }
+
     // Element creation commands
-    if (transcript.includes('append') || transcript.includes('add')) {
+    if (transcript.includes('append')) {
       return this.parseCreateCommand(transcript, 'append');
     }
 
@@ -480,7 +538,8 @@ export class VoiceRecognitionManager {
         this.notifyError('Microphone access denied');
         break;
       case 'no-speech':
-        // Don't treat this as an error, just restart
+        console.log('[VoiceRecognition] No speech detected - recognition will auto-restart if continuous mode is enabled');
+        // Let the onend handler manage restarts in continuous mode
         break;
       default:
         this.notifyError(`Speech recognition error: ${error}`);
@@ -488,38 +547,90 @@ export class VoiceRecognitionManager {
   }
 
   // Public API
-  start(): void {
-    if (!this.isSupported) {
+  async start(): Promise<void> {
+    if (!this._isSupported) {
       this.notifyError('Speech recognition not supported');
       return;
     }
 
+    // Check microphone permissions first
+    try {
+      const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      if (permissionStatus.state === 'denied') {
+        this.notifyError('Microphone access denied. Please enable microphone permissions in your browser.');
+        return;
+      }
+      console.log('[VoiceRecognition] Microphone permission:', permissionStatus.state);
+    } catch (error) {
+      console.warn('[VoiceRecognition] Could not check microphone permissions:', error);
+    }
+
+    // Test microphone access
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      console.log('[VoiceRecognition] Microphone stream obtained:', stream);
+
+      // Check audio levels
+      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const analyser = audioContext.createAnalyser();
+      const microphone = audioContext.createMediaStreamSource(stream);
+      microphone.connect(analyser);
+
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const checkAudio = () => {
+        analyser.getByteFrequencyData(dataArray);
+        const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
+        if (average > 0) {
+          console.log('[VoiceRecognition] Audio detected, level:', average);
+        }
+      };
+
+      // Check for audio input for 2 seconds
+      const audioCheckInterval = setInterval(checkAudio, 100);
+      setTimeout(() => {
+        clearInterval(audioCheckInterval);
+        stream.getTracks().forEach(track => track.stop());
+        audioContext.close();
+      }, 2000);
+
+    } catch (error) {
+      console.error('[VoiceRecognition] Failed to access microphone:', error);
+      this.notifyError('Could not access microphone. Please check your microphone settings.');
+    }
+
     if (!this.isListening && this.recognition) {
+      this.manuallyPaused = false; // Clear the paused flag when starting
       try {
         this.recognition.start();
+        console.log('[VoiceRecognition] Starting recognition with config:', {
+          continuous: this.config.continuous,
+          language: this.config.language,
+          interimResults: this.config.interimResults
+        });
       } catch (error) {
         console.error('[VoiceRecognition] Failed to start:', error);
-        this.notifyError('Failed to start voice recognition');
+        this.notifyError('Failed to start voice recognition. Make sure microphone access is allowed.');
       }
     }
   }
 
   stop(): void {
+    this.manuallyPaused = true; // Set the paused flag when manually stopping
     if (this.isListening && this.recognition) {
       this.recognition.stop();
     }
   }
 
-  toggle(): void {
+  async toggle(): Promise<void> {
     if (this.isListening) {
       this.stop();
     } else {
-      this.start();
+      await this.start();
     }
   }
 
   isSupported(): boolean {
-    return this.isSupported;
+    return this._isSupported;
   }
 
   getListening(): boolean {

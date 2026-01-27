@@ -116,7 +116,7 @@ export class Editor {
     });
 
     // Toolbar actions
-    this.toolbar.onAction((action) => this.handleToolbarAction(action));
+    this.toolbar.onAction(async (action) => await this.handleToolbarAction(action));
 
     // Layer tree selection
     this.layerTree.onSelect((element) => {
@@ -216,7 +216,7 @@ export class Editor {
   }
 
   private setupKeyboardShortcuts(): void {
-    document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', async (e) => {
       // Ignore if typing in input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -255,7 +255,7 @@ export class Editor {
 
       // Select tool
       else if (key === 'v') {
-        this.handleToolbarAction('select');
+        await this.handleToolbarAction('select');
       }
 
       // Escape - deselect
@@ -343,7 +343,7 @@ export class Editor {
     }
   }
 
-  private handleToolbarAction(action: ToolbarAction): void {
+  private async handleToolbarAction(action: ToolbarAction): Promise<void> {
     switch (action) {
       case 'undo':
         this.history.undo();
@@ -366,7 +366,7 @@ export class Editor {
         this.unwrapSelected();
         break;
       case 'voice-toggle':
-        this.toggleVoiceRecognition();
+        await this.toggleVoiceRecognition();
         break;
       case 'voice-help':
         this.showVoiceHelp();
@@ -637,14 +637,14 @@ export class Editor {
     }
   }
 
-  private toggleVoiceRecognition(): void {
+  private async toggleVoiceRecognition(): Promise<void> {
     if (!this.voiceRecognition) return;
 
     if (this.voiceRecognition.getListening()) {
       this.voiceRecognition.stop();
       this.showVoiceFeedback('Voice recognition stopped', 'info');
     } else {
-      this.voiceRecognition.start();
+      await this.voiceRecognition.start();
       this.showVoiceFeedback('Voice recognition started - say a command', 'info');
     }
   }

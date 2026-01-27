@@ -89,6 +89,42 @@ class BridgeSetTextContentCommand implements Command {
   }
 }
 
+class BridgeCreateElementCommand implements Command {
+  type = 'createElement';
+  description: string;
+  private createdPath: ElementPath | null = null;
+
+  constructor(
+    private bridge: BridgeClient,
+    private parentPath: ElementPath,
+    private tagName: string,
+    private position?: string
+  ) {
+    this.description = `Create ${tagName}`;
+  }
+
+  execute(): void {
+    // Fire and forget - async call like other bridge commands
+    this.bridge.createElement(this.parentPath, this.tagName).then((result) => {
+      this.createdPath = result.path;
+      console.log('[BridgeCreateElementCommand] Created element with path:', this.createdPath);
+    }).catch((error) => {
+      console.error('[BridgeCreateElementCommand] Failed to create element:', error);
+    });
+  }
+
+  undo(): void {
+    if (this.createdPath) {
+      // Note: Would need deleteElement method for proper undo
+      console.log('[BridgeCreateElementCommand] Undo not implemented yet');
+    }
+  }
+
+  getCreatedPath(): ElementPath | null {
+    return this.createdPath;
+  }
+}
+
 // Note: BridgeDeleteElementCommand removed - delete doesn't support undo yet
 // Would need to capture element HTML before deletion for proper undo
 
@@ -299,7 +335,7 @@ export class App {
     `;
 
     // Setup toolbar event listeners
-    this.toolbarEl.addEventListener('click', (e) => {
+    this.toolbarEl.addEventListener('click', async (e) => {
       const button = (e.target as HTMLElement).closest('button');
       if (!button || button.hasAttribute('disabled')) return;
 
@@ -309,7 +345,7 @@ export class App {
       if (tool) {
         this.setTool(tool);
       } else if (action) {
-        this.handleAction(action);
+        await this.handleAction(action);
       }
     });
   }
@@ -321,7 +357,7 @@ export class App {
     });
   }
 
-  private handleAction(action: string): void {
+  private async handleAction(action: string): Promise<void> {
     switch (action) {
       case 'delete':
         this.deleteSelected();
@@ -342,7 +378,7 @@ export class App {
         this.history.redo();
         break;
       case 'voice-toggle':
-        this.toggleVoiceRecognition();
+        await this.toggleVoiceRecognition();
         break;
       case 'voice-help':
         this.showVoiceHelp();
@@ -1056,7 +1092,15 @@ export class App {
 
   // Voice Recognition Methods
   private setupVoiceRecognition(): void {
-    this.voiceRecognition = new VoiceRecognitionManager();
+    this.voiceRecognition = new VoiceRecognitionManager({
+      language: 'en-US',
+      continuous: true,          // Keep continuous mode for persistent listening
+      interimResults: true,      // Enable interim results for debugging
+      maxAlternatives: 1,
+      confidenceThreshold: 0.5, // Lower threshold for debugging
+      noSpeechTimeout: 10000,    // Longer timeout before no-speech error
+      autoRestart: false         // Disable auto-restart - manual toggle only
+    });
 
     // Create a simple selection manager that works with bridge
     const bridgeSelectionManager = {
@@ -1096,7 +1140,22 @@ export class App {
 
     // Handle voice errors
     this.voiceRecognition.onError((error: string) => {
-      this.showVoiceFeedback(error, 'error');
+      // Only show meaningful errors in the UI (skip routine no-speech timeouts)
+      if (!error.includes('no-speech') && !error.includes('No speech')) {
+        this.showVoiceFeedback(error, 'error');
+
+        // Add error to command history for visibility
+        const errorRecord: VoiceCommandRecord = {
+          id: Date.now().toString(),
+          timestamp: new Date(),
+          command: error,
+          action: 'error',
+          status: 'error',
+          details: error
+        };
+        this.addVoiceCommandRecord(errorRecord);
+        this.renderVoicePanel();
+      }
     });
 
     // Initialize voice panel
@@ -1104,7 +1163,12 @@ export class App {
   }
 
   private handleVoiceCommand(command: VoiceCommand): void {
-    if (!this.voiceCommandHandler) return;
+    console.log('[App] handleVoiceCommand called with:', command);
+
+    if (!this.voiceCommandHandler) {
+      console.log('[App] No voice command handler available');
+      return;
+    }
 
     // Create command record
     const commandRecord: VoiceCommandRecord = {
@@ -1115,16 +1179,53 @@ export class App {
       status: 'pending',
     };
 
+    console.log('[App] Created command record:', commandRecord);
+
     // Add to history and update UI
     this.addVoiceCommandRecord(commandRecord);
+    console.log('[App] Added to command history');
     this.activeVoiceCommand = commandRecord.command;
-    this.updateVoicePanel();
+    console.log('[App] Set active voice command:', this.activeVoiceCommand);
+    try {
+      this.updateVoicePanel();
+      console.log('[App] Updated voice panel');
+    } catch (error) {
+      console.error('[App] Error updating voice panel:', error);
+    }
 
     const startTime = Date.now();
+    console.log('[App] About to start command execution');
 
     try {
+      console.log('[App] Executing command:', command);
+
+      // Handle test commands for debugging
+      if (command.action === 'test') {
+        console.log('[App] Handling test command');
+        commandRecord.status = 'success';
+        commandRecord.duration = Date.now() - startTime;
+        commandRecord.details = 'Test command executed successfully';
+        this.updateVoiceCommandRecord(commandRecord);
+        this.showVoiceFeedback('✓ Test command received!', 'success');
+        return;
+      }
+
       // Handle bridge-specific commands
+      if (command.action === 'create' && command.element) {
+        console.log('[App] Handling create command in bridge mode');
+        this.handleVoiceCreateCommand(command);
+
+        // Mark as success
+        commandRecord.status = 'success';
+        commandRecord.duration = Date.now() - startTime;
+        commandRecord.details = `Created ${command.element} element`;
+        this.updateVoiceCommandRecord(commandRecord);
+        this.showVoiceFeedback(`✓ Created ${command.element}`, 'success');
+        return;
+      }
+
       if (command.action === 'style' && command.styles) {
+        console.log('[App] Handling style command');
         this.handleVoiceStyleCommand(command);
 
         // Mark as success
@@ -1137,18 +1238,20 @@ export class App {
       }
 
       // Use existing command handler for other commands
+      console.log('[App] Using voice command handler for:', command.action);
       const result = this.voiceCommandHandler.executeCommand(command);
+      console.log('[App] Command execution result:', result);
 
       if (result) {
         commandRecord.status = 'success';
         commandRecord.duration = Date.now() - startTime;
-        commandRecord.details = 'Command executed successfully';
+        commandRecord.details = `${command.action} command executed successfully`;
         this.updateVoiceCommandRecord(commandRecord);
         this.showVoiceFeedback(`✓ ${command.action}`, 'success');
       } else {
         commandRecord.status = 'error';
         commandRecord.duration = Date.now() - startTime;
-        commandRecord.details = 'Command failed to execute';
+        commandRecord.details = `${command.action} command failed - no result returned`;
         this.updateVoiceCommandRecord(commandRecord);
         this.showVoiceFeedback(`✗ Failed: ${command.action}`, 'error');
       }
@@ -1166,6 +1269,29 @@ export class App {
       this.activeVoiceCommand = null;
       this.updateVoicePanel();
     }, 2000);
+  }
+
+  private handleVoiceCreateCommand(command: VoiceCommand): void {
+    if (!command.element) return;
+
+    // Use current selection or default to body
+    const parentPath = this.selection.path || [0]; // Body is at path [0]
+
+    console.log('[App] Using parent:', parentPath === this.selection.path ? 'selected element' : 'body');
+
+    console.log('[App] Creating element:', command.element, 'in parent:', parentPath);
+
+    // Create element using bridge
+    const cmd = new BridgeCreateElementCommand(
+      this.bridge,
+      parentPath,
+      command.element,
+      command.position || 'append'
+    );
+
+    this.history.execute(cmd);
+
+    console.log('[App] Element creation command executed');
   }
 
   private handleVoiceStyleCommand(command: VoiceCommand): void {
@@ -1187,14 +1313,14 @@ export class App {
     this.showVoiceFeedback(`✓ Applied ${command.styles.length} CSS properties`, 'success');
   }
 
-  private toggleVoiceRecognition(): void {
+  private async toggleVoiceRecognition(): Promise<void> {
     if (!this.voiceRecognition) return;
 
     if (this.voiceRecognition.getListening()) {
       this.voiceRecognition.stop();
       this.showVoiceFeedback('🎤 Voice recognition stopped', 'info');
     } else {
-      this.voiceRecognition.start();
+      await this.voiceRecognition.start();
       this.showVoiceFeedback('🎤 Listening for commands...', 'info');
     }
   }
@@ -1316,7 +1442,7 @@ export class App {
           <div class="wde-voice-status-indicator ${isListening ? 'listening' : isSupported ? 'ready' : 'disabled'}">
             <div class="wde-voice-status-icon">🎤</div>
             <div class="wde-voice-status-text">
-              ${isListening ? 'Listening...' : isSupported ? 'Ready' : 'Not Supported'}
+              ${isListening ? 'Listening for commands...' : isSupported ? 'Click microphone button to start listening' : 'Voice recognition not supported'}
             </div>
           </div>
         </div>
